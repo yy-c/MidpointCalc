@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Midpoint Calculator</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        :root {
+            --ios-bg: #F2F2F7;
+            --ios-card-bg: rgba(255, 255, 255, 0.85);
+            --ios-blue: #007AFF;
+            --ios-blue-active: #0062cc;
+            --ios-text: #000000;
+            --ios-text-secondary: #8E8E93;
+            --ios-border: #C6C6C8;
+            --ios-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+            --safe-area-bottom: env(safe-area-inset-bottom);
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+            background-color: var(--ios-bg);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 地图层 */
+        #map {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 1;
+        }
+
+        /* 悬浮控制面板 */
+        .control-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 360px;
+            background: var(--ios-card-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: var(--ios-shadow);
+            z-index: 1000;
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* 头部：标题 + 语言选择 */
+        .panel-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .panel-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--ios-text);
+        }
+
+        /* 语言选择器样式 */
+        .lang-select-wrapper {
+            position: relative;
+        }
+        
+        .lang-select {
+            appearance: none;
+            -webkit-appearance: none;
+            background-color: rgba(118, 118, 128, 0.12);
+            border: none;
+            border-radius: 8px;
+            padding: 4px 24px 4px 10px;
+            font-size: 13px;
+            color: var(--ios-blue);
+            font-weight: 500;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .lang-select-arrow {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+            width: 0; 
+            height: 0; 
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 4px solid var(--ios-blue);
+        }
+
+        /* 输入框组 */
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .input-row {
+            display: flex;
+            align-items: center;
+            background: rgba(118, 118, 128, 0.12);
+            border-radius: 12px;
+            padding: 2px;
+            transition: background 0.2s;
+        }
+
+        .input-row:focus-within {
+            background: #fff;
+            box-shadow: 0 0 0 2px var(--ios-blue);
+        }
+
+        .location-btn {
+            width: 44px;
+            height: 44px;
+            border: none;
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--ios-blue);
+            border-radius: 10px;
+        }
+        
+        .location-btn:active { opacity: 0.6; }
+
+        input {
+            flex: 1;
+            border: none;
+            background: transparent;
+            padding: 12px;
+            font-size: 16px;
+            outline: none;
+            color: var(--ios-text);
+            min-width: 0;
+        }
+
+        input::placeholder { color: var(--ios-text-secondary); }
+
+        /* 主按钮 */
+        .calc-btn {
+            background-color: var(--ios-blue);
+            color: white;
+            border: none;
+            border-radius: 14px;
+            padding: 14px;
+            font-size: 17px;
+            font-weight: 600;
+            cursor: pointer;
+            width: 100%;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        .calc-btn:active {
+            transform: scale(0.98);
+            background-color: var(--ios-blue-active);
+        }
+
+        /* 结果卡片 */
+        #result-card {
+            display: none;
+            background: rgba(255,255,255,0.6);
+            border-radius: 12px;
+            padding: 12px;
+            margin-top: 10px;
+            font-size: 14px;
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+
+        .result-item {
+            margin-bottom: 8px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(0,0,0,0.1);
+        }
+        .result-item:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+        
+        .result-label { color: var(--ios-text-secondary); font-size: 12px; margin-bottom: 2px; }
+        .result-value { color: var(--ios-text); font-weight: 500; line-height: 1.4; }
+        .result-highlight { color: var(--ios-blue); font-weight: 700; font-size: 15px; }
+
+        /* 选点提示条 */
+        #selection-banner {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 50px;
+            font-size: 14px;
+            font-weight: 500;
+            z-index: 2000;
+            display: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            white-space: nowrap;
+        }
+
+        /* Loading */
+        #loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255,255,255,0.5);
+            backdrop-filter: blur(5px);
+            z-index: 3000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        
+        .ios-spinner {
+            width: 32px;
+            height: 32px;
+            position: relative;
+            margin-bottom: 15px;
+        }
+        .ios-spinner div {
+            transform-origin: 16px 16px;
+            animation: spinner-fade 1.2s linear infinite;
+        }
+        .ios-spinner div:after {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 3px;
+            left: 15px;
+            width: 2px;
+            height: 7px;
+            border-radius: 20%;
+            background: #000;
+        }
+        .ios-spinner div:nth-child(1) { transform: rotate(0deg); animation-delay: -1.1s; }
+        .ios-spinner div:nth-child(2) { transform: rotate(30deg); animation-delay: -1.0s; }
+        .ios-spinner div:nth-child(3) { transform: rotate(60deg); animation-delay: -0.9s; }
+        .ios-spinner div:nth-child(4) { transform: rotate(90deg); animation-delay: -0.8s; }
+        .ios-spinner div:nth-child(5) { transform: rotate(120deg); animation-delay: -0.7s; }
+        .ios-spinner div:nth-child(6) { transform: rotate(150deg); animation-delay: -0.6s; }
+        .ios-spinner div:nth-child(7) { transform: rotate(180deg); animation-delay: -0.5s; }
+        .ios-spinner div:nth-child(8) { transform: rotate(210deg); animation-delay: -0.4s; }
+        .ios-spinner div:nth-child(9) { transform: rotate(240deg); animation-delay: -0.3s; }
+        .ios-spinner div:nth-child(10) { transform: rotate(270deg); animation-delay: -0.2s; }
+        .ios-spinner div:nth-child(11) { transform: rotate(300deg); animation-delay: -0.1s; }
+        .ios-spinner div:nth-child(12) { transform: rotate(330deg); animation-delay: 0s; }
+        @keyframes spinner-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+        /* 移动端适配 */
+        @media (max-width: 600px) {
+            .control-panel {
+                top: auto;
+                bottom: 0;
+                left: 0;
+                width: 100%;
+                border-radius: 24px 24px 0 0;
+                padding: 24px 20px calc(20px + var(--safe-area-bottom));
+                gap: 12px;
+            }
+            
+            #selection-banner {
+                top: 40px;
+                width: 90%;
+                text-align: center;
+                white-space: normal;
+            }
+
+            .panel-header-row {
+                /* 在手机上加一个把手条 */
+                position: relative;
+                padding-top: 10px;
+            }
+            .panel-header-row::before {
+                content: '';
+                position: absolute;
+                top: -10px;
+                left: 50%;
+                transform: translateX(-50%);
+                width: 40px;
+                height: 5px;
+                background: #C5C5C7;
+                border-radius: 3px;
+            }
+        }
+        
+        .crosshair-cursor { cursor: crosshair !important; }
+    </style>
+</head>
+<body>
+
+    <!-- 地图容器 -->
+    <div id="map"></div>
+
+    <!-- 顶部选点提示 -->
+    <div id="selection-banner">
+        <span id="banner-text">点击地图选择位置</span> 
+        <span style="margin: 0 8px; opacity: 0.5">|</span> 
+        <span id="banner-cancel" onclick="cancelSelection()" style="text-decoration: underline; cursor: pointer;">取消</span>
+    </div>
+
+    <!-- 悬浮控制面板 -->
+    <div class="control-panel">
+        <div class="panel-header-row">
+            <div class="panel-title" id="ui-title">中点计算器</div>
+            <div class="lang-select-wrapper">
+                <select class="lang-select" id="lang-selector" onchange="changeLanguage(this.value)">
+                    <option value="zh-CN">简体</option>
+                    <option value="zh-TW">繁體</option>
+                    <option value="en">EN</option>
+                </select>
+                <div class="lang-select-arrow"></div>
+            </div>
+        </div>
+        
+        <div class="input-group">
+            <div class="input-row">
+                <input type="text" id="addr1" placeholder="输入地址 1" value="北京市天安门">
+                <button class="location-btn" onclick="startSelection('addr1')" title="在地图上选点">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                </button>
+            </div>
+
+            <div class="input-row">
+                <input type="text" id="addr2" placeholder="输入地址 2" value="上海市东方明珠">
+                <button class="location-btn" onclick="startSelection('addr2')" title="在地图上选点">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                </button>
+            </div>
+        </div>
+
+        <button class="calc-btn" id="ui-btn" onclick="calculateMidpoint()">开始计算</button>
+
+        <div id="result-card">
+            <!-- 结果将动态插入这里 -->
+        </div>
+    </div>
+
+    <!-- Loading 遮罩 -->
+    <div id="loading-overlay">
+        <div class="ios-spinner">
+            <div></div><div></div><div></div><div></div><div></div><div></div>
+            <div></div><div></div><div></div><div></div><div></div><div></div>
+        </div>
+        <div style="color: #333; font-weight: 500;" id="loading-text">处理中...</div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // --- 多语言配置 ---
+        const translations = {
+            'zh-CN': {
+                title: "中点计算器",
+                ph1: "输入地址 1",
+                ph2: "输入地址 2",
+                btn: "开始计算",
+                loading: "处理中...",
+                addrLoading: "获取地址中...",
+                calcLoading: "正在计算...",
+                bannerText: "点击地图选择位置",
+                bannerCancel: "取消",
+                alertInput: "请输入两个地址",
+                alertFail: "无法找到以下地址：\n",
+                alertFailTip: "请尝试输入更详细的地址。",
+                resAddr: "中点地址",
+                resCoord: "中点坐标",
+                resOrig: "原始地址",
+                unknown: "未知位置",
+                netErr: "网络请求失败",
+                startPoint: "起点",
+                endPoint: "终点",
+                midPoint: "中点"
+            },
+            'zh-TW': {
+                title: "中點計算機",
+                ph1: "輸入地址 1",
+                ph2: "輸入地址 2",
+                btn: "開始計算",
+                loading: "處理中...",
+                addrLoading: "獲取地址中...",
+                calcLoading: "正在計算...",
+                bannerText: "點擊地圖選擇位置",
+                bannerCancel: "取消",
+                alertInput: "請輸入兩個地址",
+                alertFail: "無法找到以下地址：\n",
+                alertFailTip: "請嘗試輸入更詳細的地址。",
+                resAddr: "中點地址",
+                resCoord: "中點座標",
+                resOrig: "原始地址",
+                unknown: "未知位置",
+                netErr: "網絡請求失敗",
+                startPoint: "起點",
+                endPoint: "終點",
+                midPoint: "中點"
+            },
+            'en': {
+                title: "Midpoint Calc",
+                ph1: "Enter Address 1",
+                ph2: "Enter Address 2",
+                btn: "Calculate",
+                loading: "Processing...",
+                addrLoading: "Getting address...",
+                calcLoading: "Calculating...",
+                bannerText: "Tap map to select",
+                bannerCancel: "Cancel",
+                alertInput: "Please enter both addresses",
+                alertFail: "Could not find:\n",
+                alertFailTip: "Please try a more specific address.",
+                resAddr: "Midpoint Address",
+                resCoord: "Coordinates",
+                resOrig: "Original Points",
+                unknown: "Unknown Location",
+                netErr: "Network Error",
+                startPoint: "Start",
+                endPoint: "End",
+                midPoint: "Midpoint"
+            }
+        };
+
+        let currentLang = 'zh-CN'; // 默认语言
+        let tileLayer = null;
+
+        // --- 初始化地图 ---
+        const map = L.map('map', {
+            zoomControl: false 
+        }).setView([35.0, 105.0], 4);
+
+        L.control.zoom({ position: 'topright' }).addTo(map);
+
+        // 加载地图图层函数 (支持语言切换)
+        function loadTileLayer(lang) {
+            if (tileLayer) {
+                map.removeLayer(tileLayer);
+            }
+            // 使用 Google Maps Tiles 以获得最佳的多语言标签支持
+            // hl 参数控制语言: zh-CN, zh-TW, en
+            const url = `https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=${lang}`;
+            
+            tileLayer = L.tileLayer(url, {
+                attribution: '&copy; Google Maps',
+                maxZoom: 20
+            }).addTo(map);
+        }
+
+        // 初始加载
+        loadTileLayer(currentLang);
+
+        // --- 状态与变量 ---
+        let layers = { m1: null, m2: null, mid: null, line: null };
+        let selectingTarget = null;
+
+        const createIcon = (color) => new L.Icon({
+            iconUrl: `https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-${color}.png`,
+            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+            iconSize: [25, 41],
+            iconAnchor: [12, 41],
+            popupAnchor: [1, -34],
+            shadowSize: [41, 41]
+        });
+        const iconBlue = createIcon('blue');
+        const iconRed = createIcon('red');
+
+        // --- 语言切换逻辑 ---
+        function changeLanguage(lang) {
+            currentLang = lang;
+            const t = translations[lang];
+
+            // 更新 UI 文本
+            document.getElementById('ui-title').innerText = t.title;
+            document.getElementById('addr1').placeholder = t.ph1;
+            document.getElementById('addr2').placeholder = t.ph2;
+            document.getElementById('ui-btn').innerText = t.btn;
+            document.getElementById('banner-text').innerText = t.bannerText;
+            document.getElementById('banner-cancel').innerText = t.bannerCancel;
+            document.getElementById('loading-text').innerText = t.loading;
+
+            // 更新结果卡片中的静态文本 (如果已显示)
+            const resLabelAddr = document.querySelector('.result-item:nth-child(1) .result-label');
+            const resLabelCoord = document.querySelector('.result-item:nth-child(2) .result-label');
+            const resLabelOrig = document.querySelector('.result-item:nth-child(3) .result-label');
+            
+            if (resLabelAddr) resLabelAddr.innerText = t.resAddr;
+            if (resLabelCoord) resLabelCoord.innerText = t.resCoord;
+            if (resLabelOrig) resLabelOrig.innerText = t.resOrig;
+
+            // 更新地图底图
+            loadTileLayer(lang);
+        }
+
+        // --- 工具函数 ---
+        function showLoading(show, textKey = "loading") {
+            const el = document.getElementById('loading-overlay');
+            document.getElementById('loading-text').innerText = translations[currentLang][textKey];
+            el.style.display = show ? 'flex' : 'none';
+        }
+
+        // 核心地理编码函数
+        async function geocode(query) {
+            // 传递 accept-language 头部
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`;
+            try {
+                const res = await fetch(url, { 
+                    headers: {'Accept-Language': currentLang} 
+                });
+                const data = await res.json();
+                return data[0] ? { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon), name: data[0].display_name } : null;
+            } catch { return null; }
+        }
+
+        async function reverseGeocode(lat, lon) {
+            const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
+            try {
+                const res = await fetch(url, { 
+                    headers: {'Accept-Language': currentLang} 
+                });
+                const data = await res.json();
+                const t = translations[currentLang];
+                if (!data) return t.unknown;
+
+                // 英文模式下直接返回 display_name 往往更自然
+                if (currentLang === 'en') {
+                    return data.display_name;
+                }
+
+                // 中文模式下尝试智能拼接
+                const a = data.address || {};
+                let addr = "";
+                if (a.province && a.province !== a.city) addr += a.province;
+                if (a.city) addr += a.city;
+                if (a.district || a.county) addr += (a.district || a.county);
+                if (a.road) addr += a.road;
+                if (a.building || a.amenity || a.tourism) addr += (" " + (a.building || a.amenity || a.tourism));
+                
+                return addr || data.display_name || t.unknown;
+            } catch {
+                return translations[currentLang].netErr;
+            }
+        }
+
+        // --- 选点逻辑 ---
+        function startSelection(targetId) {
+            selectingTarget = targetId;
+            document.getElementById('map').classList.add('crosshair-cursor');
+            document.getElementById('selection-banner').style.display = 'block';
+            document.activeElement.blur();
+        }
+
+        function cancelSelection() {
+            selectingTarget = null;
+            document.getElementById('map').classList.remove('crosshair-cursor');
+            document.getElementById('selection-banner').style.display = 'none';
+        }
+
+        map.on('click', async (e) => {
+            if (!selectingTarget) return;
+
+            showLoading(true, "addrLoading");
+            const { lat, lng } = e.latlng;
+            const address = await reverseGeocode(lat, lng);
+            
+            document.getElementById(selectingTarget).value = address;
+            
+            if (selectingTarget === 'addr1') {
+                if (layers.m1) map.removeLayer(layers.m1);
+                layers.m1 = L.marker([lat, lng], {icon: iconBlue}).addTo(map);
+            } else {
+                if (layers.m2) map.removeLayer(layers.m2);
+                layers.m2 = L.marker([lat, lng], {icon: iconBlue}).addTo(map);
+            }
+
+            showLoading(false);
+            cancelSelection();
+        });
+
+        // --- 计算逻辑 ---
+        async function calculateMidpoint() {
+            const t = translations[currentLang];
+            const val1 = document.getElementById('addr1').value.trim();
+            const val2 = document.getElementById('addr2').value.trim();
+
+            if (!val1 || !val2) {
+                alert(t.alertInput);
+                return;
+            }
+
+            showLoading(true, "calcLoading");
+
+            const [loc1, loc2] = await Promise.all([geocode(val1), geocode(val2)]);
+
+            if (!loc1 || !loc2) {
+                showLoading(false);
+                let msg = t.alertFail;
+                if (!loc1) msg += `- ${val1}\n`;
+                if (!loc2) msg += `- ${val2}\n`;
+                alert(msg + t.alertFailTip);
+                return;
+            }
+
+            const midLat = (loc1.lat + loc2.lat) / 2;
+            const midLon = (loc1.lon + loc2.lon) / 2;
+
+            const midAddress = await reverseGeocode(midLat, midLon);
+
+            Object.values(layers).forEach(l => l && map.removeLayer(l));
+
+            layers.m1 = L.marker([loc1.lat, loc1.lon], {icon: iconBlue}).addTo(map).bindPopup(`${t.startPoint}: ${val1}`);
+            layers.m2 = L.marker([loc2.lat, loc2.lon], {icon: iconBlue}).addTo(map).bindPopup(`${t.endPoint}: ${val2}`);
+            layers.mid = L.marker([midLat, midLon], {icon: iconRed}).addTo(map).bindPopup(`<b>${t.midPoint}</b><br>${midAddress}`).openPopup();
+            
+            layers.line = L.polyline([[loc1.lat, loc1.lon], [midLat, midLon], [loc2.lat, loc2.lon]], {
+                color: '#007AFF', weight: 4, opacity: 0.8, dashArray: '10, 10'
+            }).addTo(map);
+
+            map.fitBounds(L.featureGroup([layers.m1, layers.m2]).getBounds(), { padding: [50, 50] });
+
+            const resCard = document.getElementById('result-card');
+            resCard.style.display = 'block';
+            resCard.innerHTML = `
+                <div class="result-item">
+                    <div class="result-label">${t.resAddr}</div>
+                    <div class="result-value result-highlight">${midAddress}</div>
+                </div>
+                <div class="result-item">
+                    <div class="result-label">${t.resCoord}</div>
+                    <div class="result-value">${midLat.toFixed(5)}, ${midLon.toFixed(5)}</div>
+                </div>
+                <div class="result-item">
+                    <div class="result-label">${t.resOrig}</div>
+                    <div class="result-value" style="font-size:12px; color:#666;">
+                        1: ${val1}<br>2: ${val2}
+                    </div>
+                </div>
+            `;
+
+            showLoading(false);
+        }
+    </script>
+</body>
+</html>
