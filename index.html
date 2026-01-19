@@ -9,7 +9,7 @@
     <style>
         :root {
             --ios-bg: #F2F2F7;
-            --ios-card-bg: rgba(255, 255, 255, 0.85);
+            --ios-card-bg: rgba(255, 255, 255, 0.9);
             --ios-blue: #007AFF;
             --ios-blue-active: #0062cc;
             --ios-text: #000000;
@@ -17,6 +17,7 @@
             --ios-border: #C6C6C8;
             --ios-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
             --safe-area-bottom: env(safe-area-inset-bottom);
+            --panel-header-height: 60px; /* 标题栏高度，用于计算折叠位置 */
         }
 
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -52,7 +53,7 @@
             padding: 20px;
             box-shadow: var(--ios-shadow);
             z-index: 1000;
-            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1); /* 平滑动画 */
             display: flex;
             flex-direction: column;
             gap: 16px;
@@ -63,7 +64,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 4px;
+            min-height: 32px; /* 保证高度一致 */
         }
 
         .panel-title {
@@ -72,6 +73,22 @@
             color: var(--ios-text);
         }
 
+        /* 移动端折叠切换按钮 (默认隐藏) */
+        .toggle-handle {
+            display: none;
+            position: absolute;
+            top: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 24px;
+            cursor: pointer;
+            z-index: 10;
+            justify-content: center;
+            align-items: center;
+            opacity: 0.5;
+        }
+        
         /* 语言选择器样式 */
         .lang-select-wrapper {
             position: relative;
@@ -181,6 +198,8 @@
             margin-top: 10px;
             font-size: 14px;
             border: 1px solid rgba(0,0,0,0.05);
+            max-height: 200px;
+            overflow-y: auto;
         }
 
         .result-item {
@@ -261,7 +280,7 @@
         .ios-spinner div:nth-child(12) { transform: rotate(330deg); animation-delay: 0s; }
         @keyframes spinner-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
 
-        /* 移动端适配 */
+        /* --- 移动端适配与折叠逻辑 --- */
         @media (max-width: 600px) {
             .control-panel {
                 top: auto;
@@ -271,6 +290,14 @@
                 border-radius: 24px 24px 0 0;
                 padding: 24px 20px calc(20px + var(--safe-area-bottom));
                 gap: 12px;
+                /* 默认状态：展开 */
+                transform: translateY(0);
+            }
+
+            /* 折叠状态：只露出顶部标题栏 */
+            .control-panel.collapsed {
+                /* 计算公式：100% - (标题栏高度 + 顶部padding + 底部安全区微调) */
+                transform: translateY(calc(100% - var(--panel-header-height) - 10px - var(--safe-area-bottom)));
             }
             
             #selection-banner {
@@ -280,21 +307,15 @@
                 white-space: normal;
             }
 
-            .panel-header-row {
-                /* 在手机上加一个把手条 */
-                position: relative;
-                padding-top: 10px;
+            /* 显示折叠按钮 */
+            .toggle-handle {
+                display: flex;
             }
-            .panel-header-row::before {
-                content: '';
-                position: absolute;
-                top: -10px;
-                left: 50%;
-                transform: translateX(-50%);
-                width: 40px;
-                height: 5px;
-                background: #C5C5C7;
-                border-radius: 3px;
+
+            .panel-header-row {
+                /* 给按钮留出空间 */
+                padding-top: 10px;
+                padding-bottom: 5px;
             }
         }
         
@@ -314,7 +335,15 @@
     </div>
 
     <!-- 悬浮控制面板 -->
-    <div class="control-panel">
+    <div class="control-panel" id="main-panel">
+        <!-- 移动端折叠按钮 -->
+        <div class="toggle-handle" onclick="togglePanel()">
+            <!-- SVG Chevron Icon -->
+            <svg id="toggle-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transition: transform 0.3s;">
+                <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+        </div>
+
         <div class="panel-header-row">
             <div class="panel-title" id="ui-title">中点计算器</div>
             <div class="lang-select-wrapper">
@@ -431,8 +460,27 @@
             }
         };
 
-        let currentLang = 'zh-CN'; // 默认语言
+        let currentLang = 'zh-CN'; 
         let tileLayer = null;
+
+        // --- 面板折叠逻辑 ---
+        let isPanelCollapsed = false;
+        function togglePanel() {
+            const panel = document.getElementById('main-panel');
+            const icon = document.getElementById('toggle-icon');
+            
+            isPanelCollapsed = !isPanelCollapsed;
+            
+            if (isPanelCollapsed) {
+                panel.classList.add('collapsed');
+                // 旋转箭头向上，表示点击可以展开
+                icon.style.transform = 'rotate(180deg)';
+            } else {
+                panel.classList.remove('collapsed');
+                // 箭头向下，表示点击可以收起
+                icon.style.transform = 'rotate(0deg)';
+            }
+        }
 
         // --- 初始化地图 ---
         const map = L.map('map', {
@@ -441,22 +489,17 @@
 
         L.control.zoom({ position: 'topright' }).addTo(map);
 
-        // 加载地图图层函数 (支持语言切换)
         function loadTileLayer(lang) {
             if (tileLayer) {
                 map.removeLayer(tileLayer);
             }
-            // 使用 Google Maps Tiles 以获得最佳的多语言标签支持
-            // hl 参数控制语言: zh-CN, zh-TW, en
             const url = `https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=${lang}`;
-            
             tileLayer = L.tileLayer(url, {
                 attribution: '&copy; Google Maps',
                 maxZoom: 20
             }).addTo(map);
         }
 
-        // 初始加载
         loadTileLayer(currentLang);
 
         // --- 状态与变量 ---
@@ -479,7 +522,6 @@
             currentLang = lang;
             const t = translations[lang];
 
-            // 更新 UI 文本
             document.getElementById('ui-title').innerText = t.title;
             document.getElementById('addr1').placeholder = t.ph1;
             document.getElementById('addr2').placeholder = t.ph2;
@@ -488,7 +530,6 @@
             document.getElementById('banner-cancel').innerText = t.bannerCancel;
             document.getElementById('loading-text').innerText = t.loading;
 
-            // 更新结果卡片中的静态文本 (如果已显示)
             const resLabelAddr = document.querySelector('.result-item:nth-child(1) .result-label');
             const resLabelCoord = document.querySelector('.result-item:nth-child(2) .result-label');
             const resLabelOrig = document.querySelector('.result-item:nth-child(3) .result-label');
@@ -497,7 +538,6 @@
             if (resLabelCoord) resLabelCoord.innerText = t.resCoord;
             if (resLabelOrig) resLabelOrig.innerText = t.resOrig;
 
-            // 更新地图底图
             loadTileLayer(lang);
         }
 
@@ -508,14 +548,10 @@
             el.style.display = show ? 'flex' : 'none';
         }
 
-        // 核心地理编码函数
         async function geocode(query) {
-            // 传递 accept-language 头部
             const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`;
             try {
-                const res = await fetch(url, { 
-                    headers: {'Accept-Language': currentLang} 
-                });
+                const res = await fetch(url, { headers: {'Accept-Language': currentLang} });
                 const data = await res.json();
                 return data[0] ? { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon), name: data[0].display_name } : null;
             } catch { return null; }
@@ -524,19 +560,15 @@
         async function reverseGeocode(lat, lon) {
             const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`;
             try {
-                const res = await fetch(url, { 
-                    headers: {'Accept-Language': currentLang} 
-                });
+                const res = await fetch(url, { headers: {'Accept-Language': currentLang} });
                 const data = await res.json();
                 const t = translations[currentLang];
                 if (!data) return t.unknown;
 
-                // 英文模式下直接返回 display_name 往往更自然
                 if (currentLang === 'en') {
                     return data.display_name;
                 }
 
-                // 中文模式下尝试智能拼接
                 const a = data.address || {};
                 let addr = "";
                 if (a.province && a.province !== a.city) addr += a.province;
@@ -553,6 +585,11 @@
 
         // --- 选点逻辑 ---
         function startSelection(targetId) {
+            // 如果面板是展开的，在移动端自动折叠以便看地图
+            if (window.innerWidth <= 600 && !isPanelCollapsed) {
+                togglePanel();
+            }
+
             selectingTarget = targetId;
             document.getElementById('map').classList.add('crosshair-cursor');
             document.getElementById('selection-banner').style.display = 'block';
@@ -563,6 +600,11 @@
             selectingTarget = null;
             document.getElementById('map').classList.remove('crosshair-cursor');
             document.getElementById('selection-banner').style.display = 'none';
+            
+            // 选点结束后，如果面板是折叠的，自动展开以便用户看结果或继续操作
+            if (window.innerWidth <= 600 && isPanelCollapsed) {
+                togglePanel();
+            }
         }
 
         map.on('click', async (e) => {
@@ -647,6 +689,11 @@
             `;
 
             showLoading(false);
+            
+            // 计算完成后，在移动端自动折叠面板，以便用户查看地图结果
+            if (window.innerWidth <= 600 && !isPanelCollapsed) {
+                togglePanel();
+            }
         }
     </script>
 </body>
